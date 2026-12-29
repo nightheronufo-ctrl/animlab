@@ -62,11 +62,17 @@
   </label>
   <span style="flex:1"></span>
   <button id="btnReset" disabled>撤销拖动</button>
-  <button id="btnWrite" class="primary" disabled>测试写回（复制到本页后面）</button>
+  <button id="btnWrite" disabled>测试写回（复制到本页后面）</button>
+  <button id="btnReplace" class="primary" disabled>测试替换写回</button>
 </div>
 <div id="status">正在加载…</div>
 <div id="tl"><div class="empty">选中一页后点“读取当前页”</div></div>
 <div id="tip"></div>
+<div id="insp" style="display:none;margin:10px 8px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px">
+  <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b id="inspTitle" style="flex:1"></b>
+    <button id="inspSel">全选文本</button></div>
+  <textarea id="inspXml" readonly style="width:100%;height:220px;font:10px Menlo,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px"></textarea>
+</div>
 <details><summary>诊断信息</summary><pre id="diag"></pre></details>
 
 <script>
@@ -88,7 +94,20 @@ function condDelay(cTn) {
   const d = c.getAttribute("delay");
   return (!d || d === "indefinite") ? 0 : (+d / 1000);
 }
-function childPars(cTn) { return kids(kid(cTn, "childTnLst"), "par"); }
+function childPars(cTn) {
+  const out = [];
+  const lst = kid(cTn, "childTnLst");
+  if (!lst) return out;
+  for (const c of lst.children) {
+    if (c.localName === "par") out.push(c);
+    else if (c.localName === "AlternateContent") {
+      const ch = kid(c, "Choice") || kid(c, "Fallback");
+      const par = ch && kid(ch, "par");
+      if (par) { par._alt = c; out.push(par); }
+    }
+  }
+  return out;
+}
 
 const CLS = { entr: "进入", emph: "强调", exit: "退出", path: "路径" };
 const TRIG = { clickEffect: "单击", withEffect: "同时", afterEffect: "之后" };
@@ -125,7 +144,7 @@ function parseSlide(doc) {
         const spTgt = ePar.getElementsByTagNameNS(P, "spTgt")[0];
         const spid = spTgt ? spTgt.getAttribute("spid") : "?";
         const f = {
-          n: effects.length + 1, cTn: ec, bhvs, stepDelay,
+          n: effects.length + 1, par: ePar, cTn: ec, bhvs, stepDelay,
           delay: condDelay(ec), base: dur, rep,
           start: stepDelay + condDelay(ec), dur: dur * rep,
           cls: ec.getAttribute("presetClass") || "emph",
@@ -209,6 +228,7 @@ const changed = f => Math.abs(f.start - f.orig.start) > 1e-6 || Math.abs(f.dur -
 function updateButtons() {
   const n = model ? model.effects.filter(changed).length : 0;
   $("btnWrite").disabled = n === 0;
+  $("btnReplace").disabled = n === 0;
   $("btnReset").disabled = n === 0;
   if (n) status(`有 ${n} 个动画被拖动过，还没写回`);
 }
@@ -232,7 +252,8 @@ function startDrag(ev) {
     tip.style.left = (e.clientX + 12) + "px"; tip.style.top = (e.clientY + 12) + "px";
     tip.textContent = `开始 ${fmt(f.start)}s · 时长 ${fmt(f.dur)}s`;
   };
-  const up = () => {
+  const up = e => {
+    if (Math.abs(e.clientX - x0) < 3) { f.start = s0; f.dur = d0; inspect(f); }
     el.removeEventListener("pointermove", move);
     el.removeEventListener("pointerup", up);
     tip.style.display = "none";
@@ -242,21 +263,24 @@ function startDrag(ev) {
   el.addEventListener("pointerup", up);
 }
 
-// test write: change the copied XML and insert it after the current slide, leaving the original untouched
+// apply drags to the exported XML and return the slide package as base64
+async function buildB64() {
+  for (const f of model.effects.filter(changed)) {
+    setDelay(f.cTn, Math.max(0, f.start - f.stepDelay));
+    const k = f.dur / f.orig.dur;
+    for (const b of f.bhvs) {
+      if (b.dur) b.cTn.setAttribute("dur", Math.round(b.dur * k * 1000));
+      if (b.delay) setDelay(b.cTn, b.delay * k);
+    }
+  }
+  model.zip.file(model.slidePath, new XMLSerializer().serializeToString(model.doc));
+  return model.zip.generateAsync({ type: "base64" });
+}
+
+// test 1: insert a changed copy after the slide, original untouched
 async function writeTest() {
   try {
-    for (const f of model.effects.filter(changed)) {
-      const newDelay = Math.max(0, f.start - f.stepDelay);
-      setDelay(f.cTn, newDelay);
-      const k = f.dur / f.orig.dur;
-      for (const b of f.bhvs) {
-        if (b.dur) b.cTn.setAttribute("dur", Math.round(b.dur * k * 1000));
-        if (b.delay) setDelay(b.cTn, b.delay * k);
-      }
-    }
-    const xml = new XMLSerializer().serializeToString(model.doc);
-    model.zip.file(model.slidePath, xml);
-    const b64 = await model.zip.generateAsync({ type: "base64" });
+    const b64 = await buildB64();
     await PowerPoint.run(async ctx => {
       ctx.presentation.insertSlidesFromBase64(b64, { formatting: "KeepSourceFormatting", targetSlideId: model.slideId });
       await ctx.sync();
@@ -264,11 +288,41 @@ async function writeTest() {
     lastSlideId = null;
     await readSlide(true);
     status("已在本页后面插入一份改过的副本，请放映对比。原页没有改动。");
-  } catch (e) {
-    status("写回失败：" + (e.message || e));
-    diag("write error: " + (e.stack || e));
-  }
+  } catch (e) { status("写回失败：" + (e.message || e)); diag("write error: " + (e.stack || e)); }
 }
+
+// test 2: insert the changed copy, delete the original, select the new one
+async function replaceTest() {
+  try {
+    const b64 = await buildB64();
+    const oldId = model.slideId;
+    await PowerPoint.run(async ctx => {
+      const before = ctx.presentation.slides; before.load("items/id"); await ctx.sync();
+      const ids = new Set(before.items.map(s => s.id));
+      ctx.presentation.insertSlidesFromBase64(b64, { formatting: "KeepSourceFormatting", targetSlideId: oldId });
+      await ctx.sync();
+      const after = ctx.presentation.slides; after.load("items/id"); await ctx.sync();
+      const fresh = after.items.find(s => !ids.has(s.id));
+      ctx.presentation.slides.getItem(oldId).delete();
+      await ctx.sync();
+      if (fresh) { ctx.presentation.setSelectedSlides([fresh.id]); await ctx.sync(); }
+      diag("replaced " + oldId + " -> " + (fresh ? fresh.id : "?"));
+    });
+    lastSlideId = null;
+    await readSlide(true);
+    status("已替换原页。请检查：放映效果、备注、切换效果，以及 Cmd+Z 能否撤销。");
+  } catch (e) { status("替换失败：" + (e.message || e)); diag("replace error: " + (e.stack || e)); }
+}
+
+function inspect(f) {
+  const node = f.par._alt || f.par;
+  let xml = new XMLSerializer().serializeToString(node);
+  xml = xml.replace(/ xmlns(:\w+)?="[^"]*"/g, "");
+  $("inspTitle").textContent = `${f.n}. ${f.name}`;
+  $("inspXml").value = xml.length > 6000 ? xml.slice(0, 6000) + "\n…" : xml;
+  $("insp").style.display = "block";
+}
+
 function setDelay(cTn, sec) {
   let st = kid(cTn, "stCondLst");
   if (!st) { st = cTn.ownerDocument.createElementNS(P, "p:stCondLst"); cTn.insertBefore(st, cTn.firstChild); }
@@ -285,6 +339,8 @@ Office.onReady(info => {
   status(sets.includes("1.8") ? "就绪。选中一页后点“读取当前页”。" : "这个版本缺少 PowerPointApi 1.8（导出幻灯片），读取可能失败。详见诊断信息。");
   $("btnRead").onclick = () => readSlide(true);
   $("btnWrite").onclick = writeTest;
+  $("btnReplace").onclick = replaceTest;
+  $("inspSel").onclick = () => { $("inspXml").focus(); $("inspXml").select(); };
   $("btnReset").onclick = () => { model.effects.forEach(f => { f.start = f.orig.start; f.dur = f.orig.dur; }); render(); status("已撤销拖动"); };
   window.addEventListener("resize", () => model && render());
   try {
