@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+           xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
+           xsi:type="TaskPaneApp">
+  <Id>210e5294-e1f2-4dec-8382-a6ed3926dcad</Id>
+  <Version>0.1.0.0</Version>
+  <ProviderName>AnimLab</ProviderName>
+  <DefaultLocale>zh-CN</DefaultLocale>
+  <DisplayName DefaultValue="AnimLab 面板"/>
+  <Description DefaultValue="AnimLab 动画时间轴面板（测试版）"/>
+  <IconUrl DefaultValue="https://nightheronufo-ctrl.github.io/animlab/assets/icon-32.png"/>
+  <HighResolutionIconUrl DefaultValue="https://nightheronufo-ctrl.github.io/animlab/assets/icon-64.png"/>
+  <SupportUrl DefaultValue="https://github.com/nightheronufo-ctrl/animlab"/>
+  <AppDomains>
+    <AppDomain>https://nightheronufo-ctrl.github.io</AppDomain>
+  </AppDomains>
+  <Hosts>
+    <Host Name="Presentation"/>
+  </Hosts>
+  <DefaultSettings>
+    <SourceLocation DefaultValue="https://nightheronufo-ctrl.github.io/animlab/taskpane.html?v=1"/>
+  </DefaultSettings>
+  <Permissions>ReadWriteDocument</Permissions>
+
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Hosts>
+      <Host xsi:type="Presentation">
+        <DesktopFormFactor>
+          <ExtensionPoint xsi:type="PrimaryCommandSurface">
+            <OfficeTab id="TabHome">
+              <Group id="AnimLab.Group">
+                <Label resid="AL.GroupLabel"/>
+                <Icon>
+                  <bt:Image size="16" resid="AL.Icon16"/>
+                  <bt:Image size="32" resid="AL.Icon32"/>
+                  <bt:Image size="80" resid="AL.Icon80"/>
+                </Icon>
+                <Control xsi:type="Button" id="AnimLab.Open">
+                  <Label resid="AL.ButtonLabel"/>
+                  <Supertip>
+                    <Title resid="AL.ButtonLabel"/>
+                    <Description resid="AL.ButtonTip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="AL.Icon16"/>
+                    <bt:Image size="32" resid="AL.Icon32"/>
+                    <bt:Image size="80" resid="AL.Icon80"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <TaskpaneId>AnimLabPane</TaskpaneId>
+                    <SourceLocation resid="AL.Url"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+    </Hosts>
+    <Resources>
+      <bt:Images>
+        <bt:Image id="AL.Icon16" DefaultValue="https://nightheronufo-ctrl.github.io/animlab/assets/icon-16.png"/>
+        <bt:Image id="AL.Icon32" DefaultValue="https://nightheronufo-ctrl.github.io/animlab/assets/icon-32.png"/>
+        <bt:Image id="AL.Icon80" DefaultValue="https://nightheronufo-ctrl.github.io/animlab/assets/icon-80.png"/>
+      </bt:Images>
+      <bt:Urls>
+        <bt:Url id="AL.Url" DefaultValue="https://nightheronufo-ctrl.github.io/animlab/taskpane.html?v=1"/>
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="AL.GroupLabel" DefaultValue="AnimLab"/>
+        <bt:String id="AL.ButtonLabel" DefaultValue="AnimLab 面板"/>
+      </bt:ShortStrings>
+      <bt:LongStrings>
+        <bt:String id="AL.ButtonTip" DefaultValue="打开 AnimLab 侧边栏：查看和拖动当前页的动画时间轴"/>
+      </bt:LongStrings>
+    </Resources>
+  </VersionOverrides>
+</OfficeApp>

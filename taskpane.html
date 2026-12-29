@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AnimLab 面板</title>
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<style>
+  :root {
+    --bg: #f6f6f7; --panel: #ffffff; --ink: #1f1f22; --muted: #74747c; --line: #e2e2e6;
+    --accent: #e8623a; --entr: #4caf6a; --emph: #e6a228; --exit: #d65248; --path: #4682c8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1e1e20; --panel: #29292c; --ink: #ececef; --muted: #9a9aa2; --line: #3a3a3e; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px -apple-system, "PingFang SC", sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 12px 14px 8px; display: flex; align-items: center; gap: 8px; }
+  header h1 { font-size: 15px; margin: 0; flex: 1; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+           border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  .bar-row { display: flex; gap: 6px; padding: 0 14px 10px; flex-wrap: wrap; }
+  #status { padding: 0 14px 8px; color: var(--muted); font-size: 12px; min-height: 18px; }
+  #tl { margin: 0 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+        overflow-x: auto; position: relative; }
+  #tlInner { position: relative; }
+  .axis { position: relative; height: 26px; border-bottom: 1px solid var(--line); }
+  .tick { position: absolute; top: 8px; font-size: 10px; color: var(--muted); transform: translateX(-50%); }
+  .gsep { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--muted); opacity: .5; }
+  .glabel { position: absolute; top: -1px; font-size: 10px; color: var(--muted); padding-left: 3px; }
+  .row { position: relative; height: 30px; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; }
+  .label { position: absolute; left: 0; top: 0; bottom: 0; display: flex; align-items: center; padding-left: 8px;
+           font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+           background: var(--panel); z-index: 2; border-right: 1px solid var(--line); }
+  .label i { font-style: normal; color: var(--muted); margin-left: 4px; }
+  .fx { position: absolute; top: 6px; height: 18px; border-radius: 4px; color: #fff; font-size: 10px;
+        line-height: 18px; padding: 0 5px; white-space: nowrap; overflow: hidden; cursor: grab;
+        touch-action: none; user-select: none; }
+  .fx.entr { background: var(--entr); } .fx.emph { background: var(--emph); }
+  .fx.exit { background: var(--exit); } .fx.path { background: var(--path); }
+  .fx.changed { outline: 2px solid var(--ink); outline-offset: 1px; }
+  .fx .grip { position: absolute; right: 0; top: 0; bottom: 0; width: 7px; cursor: ew-resize; }
+  #tip { position: fixed; pointer-events: none; background: #000c; color: #fff; font-size: 11px;
+         padding: 3px 6px; border-radius: 4px; display: none; z-index: 10; }
+  details { margin: 12px 14px; color: var(--muted); font-size: 11px; }
+  pre { white-space: pre-wrap; font-size: 10px; }
+  .empty { padding: 24px 14px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AnimLab 时间轴 <span style="color:var(--muted);font-weight:400;font-size:11px">测试版</span></h1>
+  <button id="btnRead">读取当前页</button>
+</header>
+<div class="bar-row">
+  <label style="display:flex;align-items:center;gap:4px;color:var(--muted);font-size:12px">
+    <input type="checkbox" id="auto" checked> 切换幻灯片时自动读取
+  </label>
+  <span style="flex:1"></span>
+  <button id="btnReset" disabled>撤销拖动</button>
+  <button id="btnWrite" class="primary" disabled>测试写回（复制到本页后面）</button>
+</div>
+<div id="status">正在加载…</div>
+<div id="tl"><div class="empty">选中一页后点“读取当前页”</div></div>
+<div id="tip"></div>
+<details><summary>诊断信息</summary><pre id="diag"></pre></details>
+
+<script>
+const P = "http://schemas.openxmlformats.org/presentationml/2006/main";
+const LABEL_W = 118, ROW_H = 30, SNAP = 0.05;
+let model = null;        // {slideId, zip, slidePath, doc, groups:[{label, effects:[...]}], effects:[...]}
+let lastSlideId = null, busy = false;
+
+const $ = id => document.getElementById(id);
+const status = t => { $("status").textContent = t; };
+const diag = t => { $("diag").textContent += t + "\n"; };
+const kids = (el, n) => el ? Array.from(el.children).filter(c => c.localName === n) : [];
+const kid = (el, n) => kids(el, n)[0];
+const fmt = s => (Math.round(s * 100) / 100).toString();
+
+function condDelay(cTn) {
+  const c = kid(kid(cTn, "stCondLst"), "cond");
+  if (!c) return 0;
+  const d = c.getAttribute("delay");
+  return (!d || d === "indefinite") ? 0 : (+d / 1000);
+}
+function childPars(cTn) { return kids(kid(cTn, "childTnLst"), "par"); }
+
+const CLS = { entr: "进入", emph: "强调", exit: "退出", path: "路径" };
+const TRIG = { clickEffect: "单击", withEffect: "同时", afterEffect: "之后" };
+
+function parseSlide(doc) {
+  const names = {};
+  for (const c of doc.getElementsByTagNameNS(P, "cNvPr")) names[c.getAttribute("id")] = c.getAttribute("name");
+  const mainSeq = Array.from(doc.getElementsByTagNameNS(P, "cTn")).find(c => c.getAttribute("nodeType") === "mainSeq");
+  const groups = [], effects = [];
+  if (!mainSeq) return { groups, effects };
+  let offset = 0;
+  for (const gPar of childPars(mainSeq)) {
+    const gc = kid(gPar, "cTn");
+    const g = { effects: [], offset, len: 0, label: "" };
+    for (const sPar of childPars(gc)) {
+      const sc = kid(sPar, "cTn");
+      const stepDelay = condDelay(sc);
+      for (const ePar of childPars(sc)) {
+        const ec = kid(ePar, "cTn");
+        let dur = 0;
+        const bhvs = [];
+        for (const cb of ePar.getElementsByTagNameNS(P, "cBhvr")) {
+          const bc = kid(cb, "cTn");
+          const d = bc && bc.getAttribute("dur");
+          const bd = condDelay(bc);
+          const dd = (d && d !== "indefinite") ? +d / 1000 : 0;
+          bhvs.push({ cTn: bc, delay: bd, dur: dd });
+          dur = Math.max(dur, bd + dd);
+        }
+        let rep = 1;
+        const rc = ec.getAttribute("repeatCount");
+        if (rc && rc !== "indefinite") rep = Math.max(1, +rc / 1000);
+        if (ec.getAttribute("autoRev") === "1") rep *= 2;
+        const spTgt = ePar.getElementsByTagNameNS(P, "spTgt")[0];
+        const spid = spTgt ? spTgt.getAttribute("spid") : "?";
+        const f = {
+          n: effects.length + 1, cTn: ec, bhvs, stepDelay,
+          delay: condDelay(ec), base: dur, rep,
+          start: stepDelay + condDelay(ec), dur: dur * rep,
+          cls: ec.getAttribute("presetClass") || "emph",
+          preset: ec.getAttribute("presetID"),
+          trig: ec.getAttribute("nodeType"),
+          name: names[spid] || ("形状 " + spid),
+          group: groups.length
+        };
+        f.orig = { start: f.start, dur: f.dur };
+        g.effects.push(f); effects.push(f);
+        g.len = Math.max(g.len, f.start + f.dur);
+      }
+    }
+    g.label = (g.effects[0] && g.effects[0].trig === "clickEffect") ? "单击 " + (groups.filter(x => x.click).length + 1) : "自动开始";
+    g.click = g.label !== "自动开始";
+    groups.push(g);
+    offset += g.len + 0.4;
+  }
+  return { groups, effects };
+}
+
+async function readSlide(force) {
+  if (busy) return;
+  busy = true;
+  try {
+    await PowerPoint.run(async ctx => {
+      const sel = ctx.presentation.getSelectedSlides();
+      sel.load("items/id");
+      await ctx.sync();
+      if (!sel.items.length) { status("没有选中的幻灯片"); return; }
+      const slide = sel.items[0];
+      if (!force && slide.id === lastSlideId) return;
+      lastSlideId = slide.id;
+      status("正在读取…");
+      const b64 = slide.exportAsBase64();
+      await ctx.sync();
+      const zip = await JSZip.loadAsync(b64.value, { base64: true });
+      const slidePath = Object.keys(zip.files).find(n => /^ppt\/slides\/slide\d+\.xml$/.test(n));
+      const xml = await zip.file(slidePath).async("string");
+      const doc = new DOMParser().parseFromString(xml, "application/xml");
+      const parsed = parseSlide(doc);
+      model = { slideId: slide.id, zip, slidePath, doc, ...parsed };
+      render();
+      status(`已读取：${parsed.effects.length} 个动画，${parsed.groups.filter(g => g.click).length} 次单击（幻灯片 id ${slide.id}）`);
+    });
+  } catch (e) {
+    status("读取失败：" + (e.message || e));
+    diag("read error: " + (e.stack || e));
+  } finally { busy = false; }
+}
+
+function render() {
+  const box = $("tl");
+  if (!model || !model.effects.length) { box.innerHTML = '<div class="empty">这一页没有动画</div>'; updateButtons(); return; }
+  const last = model.groups[model.groups.length - 1];
+  const total = Math.max(1, last.offset + last.len + 0.5);
+  const avail = Math.max(120, box.clientWidth - LABEL_W - 16);
+  const pps = Math.max(36, avail / total);
+  model.pps = pps;
+  const width = LABEL_W + total * pps + 16;
+  let html = `<div id="tlInner" style="width:${width}px"><div class="axis">`;
+  const step = [0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10].find(s => s * pps >= 40) || 10;
+  for (const g of model.groups) {
+    const gx = LABEL_W + g.offset * pps;
+    html += `<div class="gsep" style="left:${gx}px"></div><div class="glabel" style="left:${gx}px">${g.label}</div>`;
+    for (let t = step; t <= g.len + 1e-6; t += step) html += `<div class="tick" style="left:${gx + t * pps}px">${fmt(t)}</div>`;
+  }
+  html += `</div>`;
+  for (const f of model.effects) {
+    const g = model.groups[f.group];
+    html += `<div class="row"><div class="label" style="width:${LABEL_W}px" title="${f.name}">${f.n}. ${f.name}<i>${CLS[f.cls] || f.cls}·${TRIG[f.trig] || ""}</i></div>` +
+            `<div class="fx ${f.cls}${changed(f) ? " changed" : ""}" data-n="${f.n}" style="left:${LABEL_W + (g.offset + f.start) * pps}px;width:${Math.max(4, f.dur * pps)}px">${fmt(f.dur)}s<div class="grip"></div></div></div>`;
+  }
+  html += `</div>`;
+  box.innerHTML = html;
+  box.querySelectorAll(".fx").forEach(el => el.addEventListener("pointerdown", startDrag));
+  updateButtons();
+}
+
+const changed = f => Math.abs(f.start - f.orig.start) > 1e-6 || Math.abs(f.dur - f.orig.dur) > 1e-6;
+function updateButtons() {
+  const n = model ? model.effects.filter(changed).length : 0;
+  $("btnWrite").disabled = n === 0;
+  $("btnReset").disabled = n === 0;
+  if (n) status(`有 ${n} 个动画被拖动过，还没写回`);
+}
+
+function startDrag(ev) {
+  const el = ev.currentTarget, f = model.effects[+el.dataset.n - 1];
+  const resize = ev.target.classList.contains("grip");
+  const x0 = ev.clientX, s0 = f.start, d0 = f.dur, pps = model.pps;
+  el.setPointerCapture(ev.pointerId);
+  el.style.cursor = resize ? "ew-resize" : "grabbing";
+  const tip = $("tip");
+  const move = e => {
+    const dt = (e.clientX - x0) / pps;
+    if (resize) f.dur = Math.max(SNAP, Math.round((d0 + dt) / SNAP) * SNAP);
+    else f.start = Math.max(0, Math.round((s0 + dt) / SNAP) * SNAP);
+    const g = model.groups[f.group];
+    el.style.left = (LABEL_W + (g.offset + f.start) * pps) + "px";
+    el.style.width = Math.max(4, f.dur * pps) + "px";
+    el.firstChild.textContent = fmt(f.dur) + "s";
+    tip.style.display = "block";
+    tip.style.left = (e.clientX + 12) + "px"; tip.style.top = (e.clientY + 12) + "px";
+    tip.textContent = `开始 ${fmt(f.start)}s · 时长 ${fmt(f.dur)}s`;
+  };
+  const up = () => {
+    el.removeEventListener("pointermove", move);
+    el.removeEventListener("pointerup", up);
+    tip.style.display = "none";
+    render();
+  };
+  el.addEventListener("pointermove", move);
+  el.addEventListener("pointerup", up);
+}
+
+// test write: change the copied XML and insert it after the current slide, leaving the original untouched
+async function writeTest() {
+  try {
+    for (const f of model.effects.filter(changed)) {
+      const newDelay = Math.max(0, f.start - f.stepDelay);
+      setDelay(f.cTn, newDelay);
+      const k = f.dur / f.orig.dur;
+      for (const b of f.bhvs) {
+        if (b.dur) b.cTn.setAttribute("dur", Math.round(b.dur * k * 1000));
+        if (b.delay) setDelay(b.cTn, b.delay * k);
+      }
+    }
+    const xml = new XMLSerializer().serializeToString(model.doc);
+    model.zip.file(model.slidePath, xml);
+    const b64 = await model.zip.generateAsync({ type: "base64" });
+    await PowerPoint.run(async ctx => {
+      ctx.presentation.insertSlidesFromBase64(b64, { formatting: "KeepSourceFormatting", targetSlideId: model.slideId });
+      await ctx.sync();
+    });
+    lastSlideId = null;
+    await readSlide(true);
+    status("已在本页后面插入一份改过的副本，请放映对比。原页没有改动。");
+  } catch (e) {
+    status("写回失败：" + (e.message || e));
+    diag("write error: " + (e.stack || e));
+  }
+}
+function setDelay(cTn, sec) {
+  let st = kid(cTn, "stCondLst");
+  if (!st) { st = cTn.ownerDocument.createElementNS(P, "p:stCondLst"); cTn.insertBefore(st, cTn.firstChild); }
+  let c = kid(st, "cond");
+  if (!c) { c = cTn.ownerDocument.createElementNS(P, "p:cond"); st.appendChild(c); }
+  c.setAttribute("delay", Math.round(sec * 1000));
+}
+
+Office.onReady(info => {
+  const sets = [];
+  for (let v = 1; v <= 10; v++) if (Office.context.requirements.isSetSupported("PowerPointApi", "1." + v)) sets.push("1." + v);
+  diag("host: " + info.host + " / platform: " + info.platform);
+  diag("PowerPointApi supported: " + (sets.join(", ") || "none"));
+  status(sets.includes("1.8") ? "就绪。选中一页后点“读取当前页”。" : "这个版本缺少 PowerPointApi 1.8（导出幻灯片），读取可能失败。详见诊断信息。");
+  $("btnRead").onclick = () => readSlide(true);
+  $("btnWrite").onclick = writeTest;
+  $("btnReset").onclick = () => { model.effects.forEach(f => { f.start = f.orig.start; f.dur = f.orig.dur; }); render(); status("已撤销拖动"); };
+  window.addEventListener("resize", () => model && render());
+  try {
+    Office.context.document.addHandlerAsync(Office.EventType.DocumentSelectionChanged, () => {
+      if ($("auto").checked) setTimeout(() => readSlide(false), 300);
+    });
+  } catch (e) { diag("selection handler: " + e); }
+});
+</script>
+</body>
+</html>
