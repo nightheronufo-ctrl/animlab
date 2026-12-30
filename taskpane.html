@@ -43,8 +43,8 @@
   .tk { position: absolute; bottom: 0; width: 1px; background: var(--soft); opacity: .35; height: 5px; }
   .tk.major { height: 10px; opacity: .7; }
   .tl-num { position: absolute; top: 4px; font-size: 11px; transform: translateX(-50%); font-variant-numeric: tabular-nums; }
-  .pill { position: absolute; top: 4px; transform: translateX(2px); font-size: 11px; font-weight: 600; color: var(--accent-ink);
-          background: var(--accent); border-radius: 9px; padding: 0 7px; line-height: 18px; z-index: 2; }
+  .pill { position: absolute; top: 5px; transform: translateX(-50%); color: var(--accent-ink); background: var(--accent);
+          border-radius: 50%; width: 18px; height: 18px; display: grid; place-items: center; z-index: 2; }
   .gline { position: absolute; top: 30px; bottom: 0; width: 0; border-left: 1.5px dashed var(--accent); opacity: .45; z-index: 1; }
 
   .row { position: relative; height: 34px; }
@@ -133,6 +133,8 @@
 const P = "http://schemas.openxmlformats.org/presentationml/2006/main";
 const P14 = "http://schemas.microsoft.com/office/powerpoint/2010/main";
 const SNAP = 0.05, GAP = 0.3, ROW = 34;
+const ICON_CLICK = '<svg viewBox="0 0 24 24" width="12" height="12"><path d="M5 3l14 8-6 1.5L10 19z" fill="currentColor"/></svg>';
+const ICON_AUTO = '<svg viewBox="0 0 24 24" width="12" height="12"><path d="M7 4l12 8-12 8z" fill="currentColor"/></svg>';
 const CLS = { entr: "进入", emph: "强调", exit: "退出", path: "路径" };
 const NAMES = {
   entr: { 1: "出现", 2: "飞入", 10: "淡化", 16: "劈裂", 22: "擦除", 53: "缩放" },
@@ -224,6 +226,7 @@ function parse(doc) {
       dirty: false
     };
     f.effName = (NAMES[f.cls] && NAMES[f.cls][f.preset]) || CLS[f.cls] || "动画";
+    f.orig = { trig: f.trig, delay: f.delay, scale: 1, accel: f.accel, decel: f.decel, autoRev: f.autoRev, rewind: f.rewind, rep: f.rep, subtype: f.subtype };
     effects.push(f);
   }
   return { mainSeq, effects };
@@ -247,7 +250,7 @@ function layout() {
     g.len = Math.max(g.len, grpEnd);
   });
   let off = 0, clicks = 0;
-  for (const gr of groups) { gr.offset = off; off += gr.len + GAP; gr.label = gr.click ? "单击 " + (++clicks) : "自动"; }
+  for (const gr of groups) { gr.offset = off; off += gr.len + GAP; gr.label = gr.click ? ICON_CLICK : ICON_AUTO; }
   model.groups = groups;
   model.total = Math.max(1, off);
 }
@@ -402,8 +405,8 @@ function renderInspector() {
   bindNum("inDur", v => edit(f => f.scale = Math.max(SNAP, snap(v)) / f.base), 0.1);
   bindNum("inRep", v => edit(f => f.rep = Math.max(1, Math.round(v))), 1);
   bindSw("swAcc", on => edit(f => f.accel = on ? 0.5 : 0));
-  bindSw("swDec", on => edit(f => { f.decel = on ? 0.5 : 0; if (on) f.bounce = 0; }));
-  bindSw("swBounce", on => edit(f => { f.bounce = on ? 0.5 : 0; if (on) f.decel = 0; }));
+  bindSw("swDec", on => edit(f => f.decel = on ? 0.5 : 0));
+  $("swBounce").onclick = () => toast("弹跳结束请在 PowerPoint 的动画面板里勾选", 3000);
   bindSw("swRev", on => edit(f => f.autoRev = on));
   bindSw("swRewind", on => edit(f => f.rewind = on));
   box.querySelectorAll(".dirpad button[data-s]").forEach(b => b.onclick = () => edit(f => setDirection(f, +b.dataset.s)));
@@ -431,138 +434,90 @@ function dirPad(f) {
     return WIPE_PAD.map(([t, s]) => t ? `<button data-s="${s}" class="${f.subtype === s ? "on" : ""}">${t}</button>` : `<button disabled></button>`).join("");
   return "";
 }
-function setDirection(f, s) {
-  f.subtype = s;
-  f.cTn.setAttribute("presetSubtype", s);
-  const from = { x: "#ppt_x", y: "#ppt_y" };
-  if (s === 8 || s === 9 || s === 12) from.x = "0-#ppt_w/2";
-  if (s === 2 || s === 3 || s === 6) from.x = "1+#ppt_w/2";
-  if (s === 1 || s === 3 || s === 9) from.y = "0-#ppt_h/2";
-  if (s === 4 || s === 6 || s === 12) from.y = "1+#ppt_h/2";
-  for (const b of f.bhvs) {
-    if (f.preset === 2 && b.el.localName === "anim") {
-      const attr = b.el.getElementsByTagNameNS(P, "attrName")[0]?.textContent;
-      if (attr !== "ppt_x" && attr !== "ppt_y") continue;
-      const tavs = b.el.getElementsByTagNameNS(P, "tav");
-      const edge = f.cls === "exit" ? tavs[tavs.length - 1] : tavs[0];
-      const sv = edge && edge.getElementsByTagNameNS(P, "strVal")[0];
-      if (sv) sv.setAttribute("val", attr === "ppt_x" ? from.x : from.y);
-    }
-    if (f.preset === 22 && b.el.localName === "animEffect") {
-      const dir = { 1: "down", 4: "up", 8: "right", 2: "left" }[s];
-      b.el.setAttribute("filter", `wipe(${dir})`);
-    }
-  }
+function setDirection(f, s) { f.subtype = s; }
+
+// ---------------------------------------------------------------- write back (through the VBA bridge)
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const TRIG_CODE = { click: 1, with: 2, after: 3 };
+function stateLine(i, st, base) {
+  const dur = Math.max(0.01, base * st.scale);
+  return [i + 1, TRIG_CODE[st.trig], r2(st.delay), r2(dur), r2(st.accel), r2(st.decel),
+          st.autoRev ? 1 : 0, st.rewind ? 1 : 0, st.rep, st.subtypeChanged ? st.subtype : 0].join(";");
 }
 
-// ---------------------------------------------------------------- write back
-function maxId(doc) { let m = 0; for (const c of doc.getElementsByTagNameNS(P, "cTn")) m = Math.max(m, +c.getAttribute("id") || 0); return m; }
-function mk(doc, name, attrs = {}) { const e = doc.createElementNS(P, "p:" + name); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; }
-
-function serialize() {
-  const doc = model.doc, ms = model.mainSeq, lst = kid(ms, "childTnLst");
-  if (!doc.documentElement.hasAttribute("xmlns:p14"))
-    doc.documentElement.setAttributeNS("http://www.w3.org/2000/xmlns/", "xmlns:p14", P14);
-  let id = maxId(doc) + 1;
-  while (lst.firstChild) lst.removeChild(lst.firstChild);
-  let stepLst = null, gLst = null, grpEnd = 0, stepStart = 0;
-  const newStep = delay => {
-    const par = mk(doc, "par"), c = mk(doc, "cTn", { id: id++, fill: "hold" });
-    const st = mk(doc, "stCondLst"); st.appendChild(mk(doc, "cond", { delay: Math.round(delay * 1000) }));
-    stepLst = mk(doc, "childTnLst"); c.append(st, stepLst); par.appendChild(c); gLst.appendChild(par);
-  };
-  model.effects.forEach((f, i) => {
-    if (f.trig === "click" || i === 0) {
-      const par = mk(doc, "par"), c = mk(doc, "cTn", { id: id++, fill: "hold" }), st = mk(doc, "stCondLst");
-      st.appendChild(mk(doc, "cond", { delay: "indefinite" }));
-      if (f.trig !== "click") {
-        const cond = mk(doc, "cond", { evt: "onBegin", delay: "0" });
-        cond.appendChild(mk(doc, "tn", { val: ms.getAttribute("id") }));
-        st.appendChild(cond);
-      }
-      gLst = mk(doc, "childTnLst"); c.append(st, gLst); par.appendChild(c); lst.appendChild(par);
-      grpEnd = 0; stepStart = 0; newStep(0);
-    } else if (f.trig === "after") { stepStart = grpEnd; newStep(stepStart); }
-    stepLst.appendChild(f.node);
-    writeEffect(f);
-    grpEnd = Math.max(grpEnd, stepStart + f.delay + span(f));
-  });
-}
-function writeEffect(f) {
-  const c = f.cTn;
-  c.setAttribute("nodeType", { click: "clickEffect", with: "withEffect", after: "afterEffect" }[f.trig]);
-  setDelay(c, f.delay);
-  const setOr = (k, v) => v ? c.setAttribute(k, v) : c.removeAttribute(k);
-  setOr("accel", f.accel > 0 ? Math.round(f.accel * 100000) : null);
-  setOr("decel", f.decel > 0 ? Math.round(f.decel * 100000) : null);
-  setOr("autoRev", f.autoRev ? "1" : null);
-  setOr("repeatCount", f.rep > 1 ? Math.round(f.rep * 1000) : null);
-  c.setAttribute("fill", f.rewind ? "remove" : "hold");
-  if (f.bounce > 0) c.setAttributeNS(P14, "p14:presetBounceEnd", Math.round(f.bounce * 100000));
-  else c.removeAttributeNS(P14, "presetBounceEnd");
-  for (const b of f.bhvs) {
-    if (b.dur > 0.002) b.cTn.setAttribute("dur", Math.round(b.dur * f.scale * 1000));
-    if (b.delay > 0) setDelay(b.cTn, b.delay * f.scale);
-    if (BOUNCY.includes(b.el.localName)) {
-      if (f.bounce > 0) b.el.setAttributeNS(P14, "p14:bounceEnd", Math.round(f.bounce * 100000));
-      else b.el.removeAttributeNS(P14, "bounceEnd");
-    }
-  }
-}
-
-async function replaceSlide(oldId, b64) {
-  let freshId = null;
+async function bridge(body) {
+  const seq = "seq=" + Date.now();
   await PowerPoint.run(async ctx => {
-    const before = ctx.presentation.slides; before.load("items/id"); await ctx.sync();
-    const ids = new Set(before.items.map(s => s.id));
-    ctx.presentation.insertSlidesFromBase64(b64, { formatting: "UseDestinationTheme", targetSlideId: oldId });
+    const tags = ctx.presentation.tags;
+    tags.add("ANIMLAB_RESULT", "-");
+    tags.add("ANIMLAB_CMD", seq + "\n" + body);
     await ctx.sync();
-    const after = ctx.presentation.slides; after.load("items/id"); await ctx.sync();
-    const fresh = after.items.find(s => !ids.has(s.id));
-    if (!fresh) throw new Error("没有插入新页");
-    ctx.presentation.slides.getItem(oldId).delete();
+    // nudge the selection so the VBA side wakes up
+    const cur = ctx.presentation.getSelectedShapes(); cur.load("items/id");
+    const all = ctx.presentation.slides.getItem(model.slideId).shapes; all.load("items/id");
     await ctx.sync();
-    ctx.presentation.setSelectedSlides([fresh.id]);
-    await ctx.sync();
-    freshId = fresh.id;
+    const prev = cur.items.map(x => x.id);
+    if (all.items.length) {
+      ctx.presentation.setSelectedShapes([all.items[0].id]); await ctx.sync();
+      ctx.presentation.setSelectedShapes(prev); await ctx.sync();
+    }
   });
-  return freshId;
+  for (let k = 0; k < 40; k++) {
+    await sleep(150);
+    let v = "";
+    await PowerPoint.run(async ctx => {
+      const t = ctx.presentation.tags.getItemOrNullObject("ANIMLAB_RESULT"); t.load("value"); await ctx.sync();
+      v = t.isNullObject ? "" : t.value;
+    });
+    if (v.startsWith(seq)) {
+      const parts = v.split("\n");
+      if (parts[1] !== "ok") throw new Error(parts.slice(2).join(" ") || "VBA 出错");
+      return parts.slice(2);
+    }
+  }
+  throw new Error("BRIDGE_TIMEOUT");
+}
+
+function bridgeError(e) {
+  if (String(e.message).includes("BRIDGE_TIMEOUT"))
+    toast("没有连上 VBA。请确认 AnimLabDev.pptm 已打开并运行过 AL_StartBridge；也可以点 AnimLab 选项卡里的“执行侧边栏修改”。", 6000);
+  else toast("出错：" + (e.message || e), 4500);
+  diag("bridge: " + (e.stack || e));
+}
+
+async function sendStates(lines) {
+  const head = ["apply", model.slideId.split("#")[0], model.effects.length];
+  return bridge(head.concat(lines).join("\n"));
 }
 
 async function apply() {
   if (!model || busy) return;
+  const dirty = model.effects.map((f, i) => [f, i]).filter(([f]) => f.dirty);
+  if (!dirty.length) return;
   busy = true;
-  const n = model.effects.filter(f => f.dirty).length;
   try {
-    const before = model.b64;
-    serialize();
-    model.zip.file(model.path, new XMLSerializer().serializeToString(model.doc));
-    const b64 = await model.zip.generateAsync({ type: "base64" });
-    const freshId = await replaceSlide(model.slideId, b64);
-    undoStack.push({ slideId: freshId, b64: before });
+    const now = dirty.map(([f, i]) => stateLine(i, { ...f, subtypeChanged: f.subtype !== f.orig.subtype }, f.base));
+    const back = dirty.map(([f, i]) => stateLine(i, { ...f.orig, subtypeChanged: f.subtype !== f.orig.subtype }, f.base));
+    await sendStates(now);
+    undoStack.push({ slideId: model.slideId, lines: back });
     if (undoStack.length > 20) undoStack.shift();
-    lastSlideId = null; busy = false;
+    busy = false; lastSlideId = null;
     await readSlide(true);
-    toast(`已应用 ${n} 处修改`);
-  } catch (e) {
-    busy = false;
-    toast("应用失败：" + (e.message || e), 4000); diag("apply: " + (e.stack || e));
-    await readSlide(true);
-  }
+    toast(`已应用 ${dirty.length} 处修改`);
+  } catch (e) { busy = false; bridgeError(e); }
 }
 
 async function undo() {
   const last = undoStack[undoStack.length - 1];
-  if (!last || busy) return;
-  if (!model || model.slideId !== last.slideId) { toast("请先回到上次修改的那一页"); return; }
+  if (!last || busy || !model || model.slideId !== last.slideId) return;
   busy = true;
   try {
-    await replaceSlide(last.slideId, last.b64);
+    await sendStates(last.lines);
     undoStack.pop();
-    lastSlideId = null; busy = false;
+    busy = false; lastSlideId = null;
     await readSlide(true);
-    toast("已恢复到上次应用之前");
-  } catch (e) { busy = false; toast("撤销失败：" + (e.message || e), 4000); diag("undo: " + (e.stack || e)); }
+    toast("已撤销上次应用");
+  } catch (e) { busy = false; bridgeError(e); }
 }
 
 function updateFooter() {
