@@ -3,351 +3,593 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AnimLab 面板</title>
+<title>AnimLab</title>
 <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <style>
   :root {
-    --bg: #f6f6f7; --panel: #ffffff; --ink: #1f1f22; --muted: #74747c; --line: #e2e2e6;
-    --accent: #e8623a; --entr: #4caf6a; --emph: #e6a228; --exit: #d65248; --path: #4682c8;
+    --bg: #f4f4f6; --card: #ffffff; --ink: #18181b; --soft: #52525b; --line: #e6e6ea; --hover: #f0f0f3;
+    --accent: #e8623a; --accent-ink: #fff;
+    --entr: #3fae6a; --emph: #e9a23b; --exit: #e05a4e; --path: #4a86d6;
+    --radius: 10px;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #1e1e20; --panel: #29292c; --ink: #ececef; --muted: #9a9aa2; --line: #3a3a3e; }
+    :root { --bg: #19191b; --card: #232326; --ink: #f2f2f4; --soft: #b4b4bc; --line: #333338; --hover: #2c2c30; }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 13px -apple-system, "PingFang SC", sans-serif; background: var(--bg); color: var(--ink); }
-  header { padding: 12px 14px 8px; display: flex; align-items: center; gap: 8px; }
-  header h1 { font-size: 15px; margin: 0; flex: 1; }
-  button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
-           border-radius: 6px; padding: 5px 10px; cursor: pointer; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button:disabled { opacity: .45; cursor: default; }
-  .bar-row { display: flex; gap: 6px; padding: 0 14px 10px; flex-wrap: wrap; }
-  #status { padding: 0 14px 8px; color: var(--muted); font-size: 12px; min-height: 18px; }
-  #tl { margin: 0 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-        overflow-x: auto; position: relative; }
+  html, body { height: 100%; }
+  body { margin: 0; font: 13px/1.4 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif;
+         background: var(--bg); color: var(--ink); display: flex; flex-direction: column; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+
+  header { display: flex; align-items: center; gap: 10px; padding: 14px 14px 10px; }
+  .logo { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); position: relative; flex: none; }
+  .logo::before, .logo::after { content: ""; position: absolute; height: 3px; border-radius: 2px; background: #fff; }
+  .logo::before { left: 5px; right: 8px; top: 7px; } .logo::after { left: 8px; right: 4px; top: 12px; }
+  header h1 { margin: 0; font-size: 15px; font-weight: 600; flex: 1; letter-spacing: .2px; }
+  .icon-btn { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; }
+  .icon-btn:hover { background: var(--hover); }
+  .icon-btn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+  main { flex: 1; overflow-y: auto; padding: 0 10px 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+
+  /* timeline */
+  #tl { overflow: auto; max-height: 52vh; position: relative; }
   #tlInner { position: relative; }
-  .axis { position: relative; height: 26px; border-bottom: 1px solid var(--line); }
-  .tick { position: absolute; top: 8px; font-size: 10px; color: var(--muted); transform: translateX(-50%); }
-  .gsep { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--muted); opacity: .5; }
-  .glabel { position: absolute; top: -1px; font-size: 10px; color: var(--muted); padding-left: 3px; }
-  .row { position: relative; height: 30px; border-bottom: 1px solid var(--line); }
-  .row:last-child { border-bottom: 0; }
-  .label { position: absolute; left: 0; top: 0; bottom: 0; display: flex; align-items: center; padding-left: 8px;
-           font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-           background: var(--panel); z-index: 2; border-right: 1px solid var(--line); }
-  .label i { font-style: normal; color: var(--muted); margin-left: 4px; }
-  .fx { position: absolute; top: 6px; height: 18px; border-radius: 4px; color: #fff; font-size: 10px;
-        line-height: 18px; padding: 0 5px; white-space: nowrap; overflow: hidden; cursor: grab;
-        touch-action: none; user-select: none; }
+  .ruler { position: sticky; top: 0; z-index: 3; height: 30px; background: var(--card); border-bottom: 1px solid var(--line); }
+  .ruler .corner { position: sticky; left: 0; width: var(--lw); height: 100%; background: var(--card); z-index: 4;
+                   display: flex; align-items: center; padding-left: 10px; font-weight: 600; }
+  .tk { position: absolute; bottom: 0; width: 1px; background: var(--soft); opacity: .35; height: 5px; }
+  .tk.major { height: 10px; opacity: .7; }
+  .tl-num { position: absolute; top: 4px; font-size: 11px; transform: translateX(-50%); font-variant-numeric: tabular-nums; }
+  .pill { position: absolute; top: 4px; transform: translateX(2px); font-size: 11px; font-weight: 600; color: var(--accent-ink);
+          background: var(--accent); border-radius: 9px; padding: 0 7px; line-height: 18px; z-index: 2; }
+  .gline { position: absolute; top: 30px; bottom: 0; width: 0; border-left: 1.5px dashed var(--accent); opacity: .45; z-index: 1; }
+
+  .row { position: relative; height: 34px; }
+  .row:hover { background: var(--hover); }
+  .row.sel { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  .lab { position: sticky; left: 0; z-index: 2; width: var(--lw); height: 100%; background: inherit;
+         display: flex; flex-direction: column; justify-content: center; padding: 0 8px 0 10px; overflow: hidden; }
+  .row .lab { background: var(--card); }
+  .row:hover .lab { background: var(--hover); }
+  .lab b { font-weight: 600; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lab span { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fx { position: absolute; top: 8px; height: 18px; border-radius: 5px; color: #fff; font-size: 10.5px; font-weight: 500;
+        line-height: 18px; padding: 0 6px; white-space: nowrap; overflow: hidden; cursor: grab; touch-action: none;
+        user-select: none; box-shadow: 0 1px 2px #0002; }
   .fx.entr { background: var(--entr); } .fx.emph { background: var(--emph); }
   .fx.exit { background: var(--exit); } .fx.path { background: var(--path); }
-  .fx.changed { outline: 2px solid var(--ink); outline-offset: 1px; }
-  .fx .grip { position: absolute; right: 0; top: 0; bottom: 0; width: 7px; cursor: ew-resize; }
-  #tip { position: fixed; pointer-events: none; background: #000c; color: #fff; font-size: 11px;
-         padding: 3px 6px; border-radius: 4px; display: none; z-index: 10; }
-  details { margin: 12px 14px; color: var(--muted); font-size: 11px; }
-  pre { white-space: pre-wrap; font-size: 10px; }
-  .empty { padding: 24px 14px; color: var(--muted); text-align: center; }
+  .fx.sel { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ink); }
+  .fx .h { position: absolute; top: 0; bottom: 0; width: 7px; cursor: ew-resize; }
+  .fx .h.l { left: 0; } .fx .h.r { right: 0; }
+  .fx.dirty::after { content: ""; position: absolute; right: 3px; top: 3px; width: 5px; height: 5px; border-radius: 50%; background: #fff; }
+  .empty { padding: 36px 16px; text-align: center; }
+
+  /* inspector */
+  #insp { margin-top: 10px; padding: 14px; display: none; }
+  #insp h2 { margin: 0 0 12px; font-size: 14px; font-weight: 600; }
+  .field { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; }
+  .field + .field { border-top: 1px solid var(--line); }
+  .field > label { font-weight: 500; }
+  .seg { display: inline-flex; background: var(--bg); border-radius: 8px; padding: 2px; }
+  .seg button { padding: 4px 10px; border-radius: 6px; font-size: 12px; }
+  .seg button.on { background: var(--card); box-shadow: 0 1px 2px #0003; font-weight: 600; }
+  .num { display: inline-flex; align-items: center; background: var(--bg); border-radius: 8px; }
+  .num input { width: 54px; border: 0; background: none; color: var(--ink); font: inherit; text-align: center;
+               padding: 5px 0; font-variant-numeric: tabular-nums; outline: none; }
+  .num button { width: 24px; height: 28px; font-size: 15px; }
+  .num i { font-style: normal; padding-right: 8px; }
+  .sw { width: 38px; height: 22px; border-radius: 11px; background: var(--line); position: relative; transition: .15s; flex: none; }
+  .sw::after { content: ""; position: absolute; left: 2px; top: 2px; width: 18px; height: 18px; border-radius: 50%;
+               background: #fff; box-shadow: 0 1px 2px #0004; transition: .15s; }
+  .sw.on { background: var(--accent); } .sw.on::after { left: 18px; }
+  .sw.mixed { background: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  .dirpad { display: grid; grid-template-columns: repeat(3, 28px); gap: 3px; }
+  .dirpad button { height: 28px; border-radius: 6px; background: var(--bg); font-size: 13px; }
+  .dirpad button.on { background: var(--accent); color: var(--accent-ink); }
+  .dirpad button:disabled { visibility: hidden; }
+
+  /* footer */
+  footer { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--line); background: var(--card); }
+  .btn { padding: 8px 14px; border-radius: 8px; font-weight: 600; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); flex: 1; }
+  .btn.ghost { background: var(--bg); }
+  .btn:disabled { opacity: .4; cursor: default; }
+
+  #toast { position: fixed; left: 50%; bottom: 66px; transform: translateX(-50%) translateY(10px); opacity: 0;
+           background: var(--ink); color: var(--card); padding: 7px 12px; border-radius: 8px; font-size: 12px;
+           transition: .2s; pointer-events: none; max-width: 90%; text-align: center; z-index: 20; }
+  #toast.show { opacity: 1; transform: translateX(-50%); }
+  #tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--card); font-size: 11px;
+         padding: 3px 7px; border-radius: 6px; display: none; z-index: 20; font-variant-numeric: tabular-nums; }
+  #diag { display: none; margin: 10px 0; padding: 10px; font: 10px Menlo, monospace; white-space: pre-wrap; }
 </style>
 </head>
 <body>
 <header>
-  <h1>AnimLab 时间轴 <span style="color:var(--muted);font-weight:400;font-size:11px">测试版</span></h1>
-  <button id="btnRead">读取当前页</button>
+  <div class="logo"></div>
+  <h1 id="title">AnimLab</h1>
+  <button class="icon-btn" id="zoomOut" title="缩小"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+  <button class="icon-btn" id="zoomIn" title="放大"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button class="icon-btn" id="refresh" title="重新读取当前页"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg></button>
 </header>
-<div class="bar-row">
-  <label style="display:flex;align-items:center;gap:4px;color:var(--muted);font-size:12px">
-    <input type="checkbox" id="auto" checked> 切换幻灯片时自动读取
-  </label>
-  <span style="flex:1"></span>
-  <button id="btnReset" disabled>撤销拖动</button>
-  <button id="btnWrite" disabled>测试写回（复制到本页后面）</button>
-  <button id="btnReplace" class="primary" disabled>测试替换写回</button>
-</div>
-<div id="status">正在加载…</div>
-<div id="tl"><div class="empty">选中一页后点“读取当前页”</div></div>
+<main>
+  <div class="card" id="tl"><div class="empty">选中一页幻灯片，动画会显示在这里</div></div>
+  <div class="card" id="insp"></div>
+  <div class="card" id="diag"></div>
+</main>
+<footer>
+  <button class="btn ghost" id="undo" disabled title="把这一页恢复到上次应用之前">撤销</button>
+  <button class="btn ghost" id="discard" disabled>放弃</button>
+  <button class="btn primary" id="apply" disabled>应用</button>
+</footer>
+<div id="toast"></div>
 <div id="tip"></div>
-<div id="insp" style="display:none;margin:10px 8px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px">
-  <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b id="inspTitle" style="flex:1"></b>
-    <button id="inspSel">全选文本</button></div>
-  <textarea id="inspXml" readonly style="width:100%;height:220px;font:10px Menlo,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px"></textarea>
-</div>
-<details><summary>诊断信息</summary><pre id="diag"></pre></details>
 
 <script>
+// ---------------------------------------------------------------- constants
 const P = "http://schemas.openxmlformats.org/presentationml/2006/main";
-const LABEL_W = 118, ROW_H = 30, SNAP = 0.05;
-let model = null;        // {slideId, zip, slidePath, doc, groups:[{label, effects:[...]}], effects:[...]}
-let lastSlideId = null, busy = false;
+const P14 = "http://schemas.microsoft.com/office/powerpoint/2010/main";
+const SNAP = 0.05, GAP = 0.3, ROW = 34;
+const CLS = { entr: "进入", emph: "强调", exit: "退出", path: "路径" };
+const NAMES = {
+  entr: { 1: "出现", 2: "飞入", 10: "淡化", 16: "劈裂", 22: "擦除", 53: "缩放" },
+  exit: { 1: "消失", 2: "飞出", 10: "淡化", 16: "劈裂", 22: "擦除", 53: "缩放" },
+  emph: { 6: "放大/缩小", 8: "陀螺旋", 9: "透明" }
+};
+// direction pads: [label, subtype] laid out 3x3
+const PAD = [["↖", 9], ["↑", 1], ["↗", 3], ["←", 8], [null, 0], ["→", 2], ["↙", 12], ["↓", 4], ["↘", 6]];
+const WIPE_PAD = [[null], ["↑", 1], [null], ["←", 8], [null], ["→", 2], [null], ["↓", 4], [null]];
+
+// ---------------------------------------------------------------- state
+let model = null;          // current slide
+let undoStack = [];        // [{slideId, b64}]
+let sel = new Set();       // selected effect indexes
+let zoom = 1, busy = false, lastSlideId = null;
 
 const $ = id => document.getElementById(id);
-const status = t => { $("status").textContent = t; };
-const diag = t => { $("diag").textContent += t + "\n"; };
 const kids = (el, n) => el ? Array.from(el.children).filter(c => c.localName === n) : [];
 const kid = (el, n) => kids(el, n)[0];
-const fmt = s => (Math.round(s * 100) / 100).toString();
+const r2 = x => Math.round(x * 100) / 100;
+const fmt = x => r2(x).toString();
+const snap = x => Math.round(x / SNAP) * SNAP;
+function toast(t, ms = 2200) { const el = $("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("show"), ms); }
+function diag(t) { $("diag").textContent += t + "\n"; }
 
-function condDelay(cTn) {
-  const c = kid(kid(cTn, "stCondLst"), "cond");
-  if (!c) return 0;
-  const d = c.getAttribute("delay");
-  return (!d || d === "indefinite") ? 0 : (+d / 1000);
+// ---------------------------------------------------------------- XML helpers
+function condEl(cTn, create) {
+  let st = kid(cTn, "stCondLst");
+  if (!st) { if (!create) return null; st = cTn.ownerDocument.createElementNS(P, "p:stCondLst"); cTn.insertBefore(st, cTn.firstChild); }
+  let c = kid(st, "cond");
+  if (!c) { if (!create) return null; c = cTn.ownerDocument.createElementNS(P, "p:cond"); st.appendChild(c); }
+  return c;
 }
+function getDelay(cTn) {
+  const c = condEl(cTn, false); if (!c) return 0;
+  const d = c.getAttribute("delay"); return (!d || d === "indefinite") ? 0 : +d / 1000;
+}
+function setDelay(cTn, sec) { condEl(cTn, true).setAttribute("delay", Math.round(sec * 1000)); }
 function childPars(cTn) {
-  const out = [];
-  const lst = kid(cTn, "childTnLst");
+  const out = [], lst = kid(cTn, "childTnLst");
   if (!lst) return out;
   for (const c of lst.children) {
-    if (c.localName === "par") out.push(c);
+    if (c.localName === "par") out.push({ par: c, node: c });
     else if (c.localName === "AlternateContent") {
-      const ch = kid(c, "Choice") || kid(c, "Fallback");
-      const par = ch && kid(ch, "par");
-      if (par) { par._alt = c; out.push(par); }
+      const ch = kid(c, "Choice") || kid(c, "Fallback"), par = ch && kid(ch, "par");
+      if (par) out.push({ par, node: c });
     }
   }
   return out;
 }
+const BEHAVIORS = ["set", "anim", "animEffect", "animMotion", "animScale", "animRot", "animClr", "cmd"];
+const BOUNCY = ["anim", "animMotion", "animScale", "animRot"];
 
-const CLS = { entr: "进入", emph: "强调", exit: "退出", path: "路径" };
-const TRIG = { clickEffect: "单击", withEffect: "同时", afterEffect: "之后" };
-
-function parseSlide(doc) {
+// ---------------------------------------------------------------- parse
+function parse(doc) {
   const names = {};
   for (const c of doc.getElementsByTagNameNS(P, "cNvPr")) names[c.getAttribute("id")] = c.getAttribute("name");
   const mainSeq = Array.from(doc.getElementsByTagNameNS(P, "cTn")).find(c => c.getAttribute("nodeType") === "mainSeq");
-  const groups = [], effects = [];
-  if (!mainSeq) return { groups, effects };
-  let offset = 0;
-  for (const gPar of childPars(mainSeq)) {
-    const gc = kid(gPar, "cTn");
-    const g = { effects: [], offset, len: 0, label: "" };
-    for (const sPar of childPars(gc)) {
-      const sc = kid(sPar, "cTn");
-      const stepDelay = condDelay(sc);
-      for (const ePar of childPars(sc)) {
-        const ec = kid(ePar, "cTn");
-        let dur = 0;
-        const bhvs = [];
-        for (const cb of ePar.getElementsByTagNameNS(P, "cBhvr")) {
-          const bc = kid(cb, "cTn");
-          const d = bc && bc.getAttribute("dur");
-          const bd = condDelay(bc);
-          const dd = (d && d !== "indefinite") ? +d / 1000 : 0;
-          bhvs.push({ cTn: bc, delay: bd, dur: dd });
-          dur = Math.max(dur, bd + dd);
-        }
-        let rep = 1;
-        const rc = ec.getAttribute("repeatCount");
-        if (rc && rc !== "indefinite") rep = Math.max(1, +rc / 1000);
-        if (ec.getAttribute("autoRev") === "1") rep *= 2;
-        const spTgt = ePar.getElementsByTagNameNS(P, "spTgt")[0];
-        const spid = spTgt ? spTgt.getAttribute("spid") : "?";
-        const f = {
-          n: effects.length + 1, par: ePar, cTn: ec, bhvs, stepDelay,
-          delay: condDelay(ec), base: dur, rep,
-          start: stepDelay + condDelay(ec), dur: dur * rep,
-          cls: ec.getAttribute("presetClass") || "emph",
-          preset: ec.getAttribute("presetID"),
-          trig: ec.getAttribute("nodeType"),
-          name: names[spid] || ("形状 " + spid),
-          group: groups.length
-        };
-        f.orig = { start: f.start, dur: f.dur };
-        g.effects.push(f); effects.push(f);
-        g.len = Math.max(g.len, f.start + f.dur);
-      }
+  const effects = [];
+  if (!mainSeq) return { mainSeq: null, effects };
+  for (const g of childPars(mainSeq)) for (const s of childPars(kid(g.par, "cTn"))) for (const e of childPars(kid(s.par, "cTn"))) {
+    const ec = kid(e.par, "cTn"), bhvs = [];
+    let base = 0;
+    for (const b of e.par.getElementsByTagNameNS(P, "*")) {
+      if (!BEHAVIORS.includes(b.localName)) continue;
+      const bc = kid(kid(b, "cBhvr"), "cTn"); if (!bc) continue;
+      const d = bc.getAttribute("dur"), dur = (d && d !== "indefinite") ? +d / 1000 : 0, delay = getDelay(bc);
+      bhvs.push({ el: b, cTn: bc, dur, delay });
+      base = Math.max(base, delay + dur);
     }
-    g.label = (g.effects[0] && g.effects[0].trig === "clickEffect") ? "单击 " + (groups.filter(x => x.click).length + 1) : "自动开始";
-    g.click = g.label !== "自动开始";
-    groups.push(g);
-    offset += g.len + 0.4;
+    const nt = ec.getAttribute("nodeType");
+    const rc = ec.getAttribute("repeatCount");
+    const spTgt = e.par.getElementsByTagNameNS(P, "spTgt")[0];
+    const spid = spTgt ? spTgt.getAttribute("spid") : "";
+    const f = {
+      par: e.par, node: e.node, cTn: ec, bhvs, base: base || 0.5, scale: 1,
+      trig: nt === "clickEffect" ? "click" : nt === "afterEffect" ? "after" : "with",
+      delay: getDelay(ec),
+      accel: +(ec.getAttribute("accel") || 0) / 100000,
+      decel: +(ec.getAttribute("decel") || 0) / 100000,
+      bounce: +(ec.getAttributeNS(P14, "presetBounceEnd") || 0) / 100000,
+      autoRev: ec.getAttribute("autoRev") === "1",
+      rewind: ec.getAttribute("fill") === "remove",
+      rep: (rc && rc !== "indefinite") ? Math.max(1, +rc / 1000) : 1,
+      cls: ec.getAttribute("presetClass") || "emph",
+      preset: +ec.getAttribute("presetID") || 0,
+      subtype: +ec.getAttribute("presetSubtype") || 0,
+      name: names[spid] || "形状",
+      dirty: false
+    };
+    f.effName = (NAMES[f.cls] && NAMES[f.cls][f.preset]) || CLS[f.cls] || "动画";
+    effects.push(f);
   }
-  return { groups, effects };
+  return { mainSeq, effects };
 }
 
+// ---------------------------------------------------------------- timing layout (how PowerPoint plays it)
+const cycle = f => f.base * f.scale;
+const span = f => cycle(f) * f.rep * (f.autoRev ? 2 : 1);
+function layout() {
+  const groups = [];
+  let g = null, stepStart = 0, grpEnd = 0;
+  model.effects.forEach((f, i) => {
+    if (f.trig === "click" || i === 0) {
+      g = { click: f.trig === "click", len: 0, first: i };
+      groups.push(g); stepStart = 0; grpEnd = 0;
+    } else if (f.trig === "after") stepStart = grpEnd;
+    f.group = groups.length - 1;
+    f.stepStart = stepStart;
+    f.start = stepStart + f.delay;
+    grpEnd = Math.max(grpEnd, f.start + span(f));
+    g.len = Math.max(g.len, grpEnd);
+  });
+  let off = 0, clicks = 0;
+  for (const gr of groups) { gr.offset = off; off += gr.len + GAP; gr.label = gr.click ? "单击 " + (++clicks) : "自动"; }
+  model.groups = groups;
+  model.total = Math.max(1, off);
+}
+
+// ---------------------------------------------------------------- read
 async function readSlide(force) {
   if (busy) return;
+  if (model && model.effects.some(f => f.dirty) && !force) return;   // keep unapplied edits
   busy = true;
   try {
     await PowerPoint.run(async ctx => {
-      const sel = ctx.presentation.getSelectedSlides();
-      sel.load("items/id");
-      await ctx.sync();
-      if (!sel.items.length) { status("没有选中的幻灯片"); return; }
-      const slide = sel.items[0];
+      const s = ctx.presentation.getSelectedSlides(); s.load("items/id"); await ctx.sync();
+      if (!s.items.length) return;
+      const slide = s.items[0];
       if (!force && slide.id === lastSlideId) return;
-      lastSlideId = slide.id;
-      status("正在读取…");
-      const b64 = slide.exportAsBase64();
-      await ctx.sync();
+      const all = ctx.presentation.slides; all.load("items/id"); await ctx.sync();
+      const b64 = slide.exportAsBase64(); await ctx.sync();
       const zip = await JSZip.loadAsync(b64.value, { base64: true });
-      const slidePath = Object.keys(zip.files).find(n => /^ppt\/slides\/slide\d+\.xml$/.test(n));
-      const xml = await zip.file(slidePath).async("string");
-      const doc = new DOMParser().parseFromString(xml, "application/xml");
-      const parsed = parseSlide(doc);
-      model = { slideId: slide.id, zip, slidePath, doc, ...parsed };
-      render();
-      status(`已读取：${parsed.effects.length} 个动画，${parsed.groups.filter(g => g.click).length} 次单击（幻灯片 id ${slide.id}）`);
+      const path = Object.keys(zip.files).find(n => /^ppt\/slides\/slide\d+\.xml$/.test(n));
+      const doc = new DOMParser().parseFromString(await zip.file(path).async("string"), "application/xml");
+      const parsed = parse(doc);
+      if (slide.id !== lastSlideId) sel.clear();
+      lastSlideId = slide.id;
+      model = { slideId: slide.id, index: all.items.findIndex(x => x.id === slide.id) + 1, b64: b64.value, zip, path, doc, ...parsed };
+      layout(); render();
     });
-  } catch (e) {
-    status("读取失败：" + (e.message || e));
-    diag("read error: " + (e.stack || e));
-  } finally { busy = false; }
+  } catch (e) { toast("读取失败：" + (e.message || e), 4000); diag("read: " + (e.stack || e)); }
+  finally { busy = false; }
 }
 
+// ---------------------------------------------------------------- render
 function render() {
+  $("title").textContent = model ? `第 ${model.index} 页` : "AnimLab";
   const box = $("tl");
-  if (!model || !model.effects.length) { box.innerHTML = '<div class="empty">这一页没有动画</div>'; updateButtons(); return; }
-  const last = model.groups[model.groups.length - 1];
-  const total = Math.max(1, last.offset + last.len + 0.5);
-  const avail = Math.max(120, box.clientWidth - LABEL_W - 16);
-  const pps = Math.max(36, avail / total);
-  model.pps = pps;
-  const width = LABEL_W + total * pps + 16;
-  let html = `<div id="tlInner" style="width:${width}px"><div class="axis">`;
-  const step = [0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10].find(s => s * pps >= 40) || 10;
+  if (!model || !model.effects.length) {
+    box.innerHTML = `<div class="empty">${model ? "这一页还没有动画" : "选中一页幻灯片，动画会显示在这里"}</div>`;
+    renderInspector(); updateFooter(); return;
+  }
+  const lw = Math.min(150, Math.max(110, box.clientWidth * 0.34));
+  box.style.setProperty("--lw", lw + "px");
+  const avail = Math.max(140, box.clientWidth - lw - 24);
+  const pps = Math.max(30, avail / model.total) * zoom;
+  model.pps = pps; model.lw = lw;
+  const W = lw + model.total * pps + 24;
+  const major = [0.1, 0.2, 0.5, 1, 2, 5, 10, 30].find(s => s * pps >= 48) || 30;
+  const minor = major / (major === 0.2 || major === 2 ? 4 : 5);
+
+  let h = `<div id="tlInner" style="width:${W}px"><div class="ruler"><div class="corner">时间</div>`;
+  for (let t = 0; t <= model.total + 1e-6; t += minor) {
+    const x = lw + t * pps, isMajor = Math.abs(t / major - Math.round(t / major)) < 1e-6;
+    h += `<div class="tk${isMajor ? " major" : ""}" style="left:${x}px"></div>`;
+    if (isMajor && t > 0) h += `<div class="tl-num" style="left:${x}px">${fmt(t)}s</div>`;
+  }
   for (const g of model.groups) {
-    const gx = LABEL_W + g.offset * pps;
-    html += `<div class="gsep" style="left:${gx}px"></div><div class="glabel" style="left:${gx}px">${g.label}</div>`;
-    for (let t = step; t <= g.len + 1e-6; t += step) html += `<div class="tick" style="left:${gx + t * pps}px">${fmt(t)}</div>`;
+    const x = lw + g.offset * pps;
+    h += `<div class="pill" style="left:${x}px">${g.label}</div><div class="gline" style="left:${x}px"></div>`;
   }
-  html += `</div>`;
-  for (const f of model.effects) {
-    const g = model.groups[f.group];
-    html += `<div class="row"><div class="label" style="width:${LABEL_W}px" title="${f.name}">${f.n}. ${f.name}<i>${CLS[f.cls] || f.cls}·${TRIG[f.trig] || ""}</i></div>` +
-            `<div class="fx ${f.cls}${changed(f) ? " changed" : ""}" data-n="${f.n}" style="left:${LABEL_W + (g.offset + f.start) * pps}px;width:${Math.max(4, f.dur * pps)}px">${fmt(f.dur)}s<div class="grip"></div></div></div>`;
-  }
-  html += `</div>`;
-  box.innerHTML = html;
-  box.querySelectorAll(".fx").forEach(el => el.addEventListener("pointerdown", startDrag));
-  updateButtons();
+  h += `</div>`;
+  model.effects.forEach((f, i) => {
+    const g = model.groups[f.group], x = lw + (g.offset + f.start) * pps, w = Math.max(6, span(f) * pps);
+    const on = sel.has(i);
+    h += `<div class="row${on ? " sel" : ""}" data-i="${i}"><div class="lab"><b>${esc(f.name)}</b><span>${f.effName}</span></div>` +
+         `<div class="fx ${f.cls}${on ? " sel" : ""}${f.dirty ? " dirty" : ""}" data-i="${i}" style="left:${x}px;width:${w}px">` +
+         `${fmt(cycle(f))}s<div class="h l"></div><div class="h r"></div></div></div>`;
+  });
+  h += `</div>`;
+  const sx = box.scrollLeft, sy = box.scrollTop;
+  box.innerHTML = h;
+  box.scrollLeft = sx; box.scrollTop = sy;
+  box.querySelectorAll(".fx").forEach(el => el.addEventListener("pointerdown", onBarDown));
+  box.querySelectorAll(".lab").forEach(el => el.addEventListener("click", e => pick(+el.parentNode.dataset.i, e)));
+  renderInspector(); updateFooter();
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function pick(i, e) {
+  if (e && (e.shiftKey || e.metaKey)) { sel.has(i) ? sel.delete(i) : sel.add(i); }
+  else { sel.clear(); sel.add(i); }
+  render();
 }
 
-const changed = f => Math.abs(f.start - f.orig.start) > 1e-6 || Math.abs(f.dur - f.orig.dur) > 1e-6;
-function updateButtons() {
-  const n = model ? model.effects.filter(changed).length : 0;
-  $("btnWrite").disabled = n === 0;
-  $("btnReplace").disabled = n === 0;
-  $("btnReset").disabled = n === 0;
-  if (n) status(`有 ${n} 个动画被拖动过，还没写回`);
-}
-
-function startDrag(ev) {
-  const el = ev.currentTarget, f = model.effects[+el.dataset.n - 1];
-  const resize = ev.target.classList.contains("grip");
-  const x0 = ev.clientX, s0 = f.start, d0 = f.dur, pps = model.pps;
+// ---------------------------------------------------------------- drag on bars
+function onBarDown(ev) {
+  const el = ev.currentTarget, i = +el.dataset.i, f = model.effects[i];
+  const mode = ev.target.classList.contains("l") ? "l" : ev.target.classList.contains("r") ? "r" : "m";
+  const x0 = ev.clientX, pps = model.pps, s0 = f.start, sp0 = span(f), d0 = f.delay, sc0 = f.scale;
+  const per = f.rep * (f.autoRev ? 2 : 1);
+  let moved = false;
   el.setPointerCapture(ev.pointerId);
-  el.style.cursor = resize ? "ew-resize" : "grabbing";
   const tip = $("tip");
   const move = e => {
     const dt = (e.clientX - x0) / pps;
-    if (resize) f.dur = Math.max(SNAP, Math.round((d0 + dt) / SNAP) * SNAP);
-    else f.start = Math.max(0, Math.round((s0 + dt) / SNAP) * SNAP);
+    if (!moved && Math.abs(e.clientX - x0) < 3) return;
+    moved = true;
+    if (mode === "m") f.delay = Math.max(0, snap(d0 + dt));
+    else if (mode === "r") f.scale = Math.max(SNAP, snap(sp0 + dt) / per) / f.base;
+    else {
+      const ns = Math.min(s0 + sp0 - SNAP * per, Math.max(f.stepStart, snap(s0 + dt)));
+      f.delay = ns - f.stepStart;
+      f.scale = Math.max(SNAP, (s0 + sp0 - ns) / per) / f.base;
+    }
+    f.dirty = true;
+    layout();
     const g = model.groups[f.group];
-    el.style.left = (LABEL_W + (g.offset + f.start) * pps) + "px";
-    el.style.width = Math.max(4, f.dur * pps) + "px";
-    el.firstChild.textContent = fmt(f.dur) + "s";
+    el.style.left = (model.lw + (g.offset + f.start) * pps) + "px";
+    el.style.width = Math.max(6, span(f) * pps) + "px";
+    el.firstChild.textContent = fmt(cycle(f)) + "s";
     tip.style.display = "block";
-    tip.style.left = (e.clientX + 12) + "px"; tip.style.top = (e.clientY + 12) + "px";
-    tip.textContent = `开始 ${fmt(f.start)}s · 时长 ${fmt(f.dur)}s`;
+    tip.style.left = (e.clientX + 12) + "px"; tip.style.top = (e.clientY - 26) + "px";
+    tip.textContent = `开始 ${fmt(f.delay)}s　时长 ${fmt(cycle(f))}s`;
   };
   const up = e => {
-    if (Math.abs(e.clientX - x0) < 3) { f.start = s0; f.dur = d0; inspect(f); }
-    el.removeEventListener("pointermove", move);
-    el.removeEventListener("pointerup", up);
+    el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up);
     tip.style.display = "none";
+    if (!moved) { f.delay = d0; f.scale = sc0; pick(i, e); return; }
+    if (!sel.has(i)) { sel.clear(); sel.add(i); }
     render();
   };
   el.addEventListener("pointermove", move);
   el.addEventListener("pointerup", up);
 }
 
-// apply drags to the exported XML and return the slide package as base64
-async function buildB64() {
-  for (const f of model.effects.filter(changed)) {
-    setDelay(f.cTn, Math.max(0, f.start - f.stepDelay));
-    const k = f.dur / f.orig.dur;
-    for (const b of f.bhvs) {
-      if (b.dur) b.cTn.setAttribute("dur", Math.round(b.dur * k * 1000));
-      if (b.delay) setDelay(b.cTn, b.delay * k);
+// ---------------------------------------------------------------- inspector
+function common(fn) {
+  const vals = [...sel].map(i => fn(model.effects[i]));
+  return vals.every(v => v === vals[0]) ? vals[0] : undefined;
+}
+function edit(fn) { for (const i of sel) { const f = model.effects[i]; fn(f); f.dirty = true; } layout(); render(); }
+
+function renderInspector() {
+  const box = $("insp");
+  if (!model || !sel.size) { box.style.display = "none"; return; }
+  const list = [...sel].map(i => model.effects[i]);
+  const one = list.length === 1 ? list[0] : null;
+  const trig = common(f => f.trig), delay = common(f => r2(f.delay)), dur = common(f => r2(cycle(f)));
+  const rep = common(f => f.rep);
+  const flag = fn => { const v = common(fn); return v === undefined ? "mixed" : v ? "on" : ""; };
+
+  let h = `<h2>${one ? esc(one.name) + "　" + one.effName : "已选 " + list.length + " 个动画"}</h2>`;
+  h += `<div class="field"><label>开始</label><div class="seg" id="segTrig">` +
+       [["click", "单击时"], ["with", "同时"], ["after", "之后"]].map(([k, t]) => `<button data-k="${k}" class="${trig === k ? "on" : ""}">${t}</button>`).join("") + `</div></div>`;
+  h += numField("延迟", "inDelay", delay, "秒") + numField("时长", "inDur", dur, "秒") + numField("重复", "inRep", rep, "次");
+  h += swField("平滑开始", "swAcc", flag(f => f.accel > 0)) + swField("平滑结束", "swDec", flag(f => f.decel > 0));
+  h += swField("弹跳结束", "swBounce", flag(f => f.bounce > 0)) + swField("自动翻转", "swRev", flag(f => f.autoRev));
+  h += swField("播放后倒带", "swRewind", flag(f => f.rewind));
+  const pad = one && dirPad(one);
+  if (pad) h += `<div class="field"><label>方向</label><div class="dirpad">${pad}</div></div>`;
+  box.innerHTML = h; box.style.display = "block";
+
+  box.querySelectorAll("#segTrig button").forEach(b => b.onclick = () => edit(f => f.trig = b.dataset.k));
+  bindNum("inDelay", v => edit(f => f.delay = Math.max(0, snap(v))), SNAP * 2);
+  bindNum("inDur", v => edit(f => f.scale = Math.max(SNAP, snap(v)) / f.base), 0.1);
+  bindNum("inRep", v => edit(f => f.rep = Math.max(1, Math.round(v))), 1);
+  bindSw("swAcc", on => edit(f => f.accel = on ? 0.5 : 0));
+  bindSw("swDec", on => edit(f => { f.decel = on ? 0.5 : 0; if (on) f.bounce = 0; }));
+  bindSw("swBounce", on => edit(f => { f.bounce = on ? 0.5 : 0; if (on) f.decel = 0; }));
+  bindSw("swRev", on => edit(f => f.autoRev = on));
+  bindSw("swRewind", on => edit(f => f.rewind = on));
+  box.querySelectorAll(".dirpad button[data-s]").forEach(b => b.onclick = () => edit(f => setDirection(f, +b.dataset.s)));
+}
+function numField(label, id, v, unit) {
+  return `<div class="field"><label>${label}</label><div class="num"><button data-d="-1">−</button>` +
+         `<input id="${id}" value="${v === undefined ? "" : v}" placeholder="—"><i>${unit}</i><button data-d="1">+</button></div></div>`;
+}
+function bindNum(id, apply, step) {
+  const inp = $(id), wrap = inp.parentNode;
+  inp.onchange = () => { const v = parseFloat(inp.value.replace(",", ".")); if (!isNaN(v)) apply(v); };
+  inp.onkeydown = e => { if (e.key === "Enter") inp.blur(); };
+  wrap.querySelectorAll("button").forEach(b => b.onclick = () => {
+    const cur = parseFloat(inp.value) || 0; apply(Math.max(0, cur + step * +b.dataset.d));
+  });
+}
+function swField(label, id, state) { return `<div class="field"><label>${label}</label><button class="sw ${state}" id="${id}"></button></div>`; }
+function bindSw(id, apply) { const b = $(id); b.onclick = () => apply(!b.classList.contains("on")); }
+
+// ---------------------------------------------------------------- direction (fly, wipe)
+function dirPad(f) {
+  if (f.preset === 2 && (f.cls === "entr" || f.cls === "exit"))
+    return PAD.map(([t, s]) => t ? `<button data-s="${s}" class="${f.subtype === s ? "on" : ""}">${t}</button>` : `<button disabled></button>`).join("");
+  if (f.preset === 22 && (f.cls === "entr" || f.cls === "exit"))
+    return WIPE_PAD.map(([t, s]) => t ? `<button data-s="${s}" class="${f.subtype === s ? "on" : ""}">${t}</button>` : `<button disabled></button>`).join("");
+  return "";
+}
+function setDirection(f, s) {
+  f.subtype = s;
+  f.cTn.setAttribute("presetSubtype", s);
+  const from = { x: "#ppt_x", y: "#ppt_y" };
+  if (s === 8 || s === 9 || s === 12) from.x = "0-#ppt_w/2";
+  if (s === 2 || s === 3 || s === 6) from.x = "1+#ppt_w/2";
+  if (s === 1 || s === 3 || s === 9) from.y = "0-#ppt_h/2";
+  if (s === 4 || s === 6 || s === 12) from.y = "1+#ppt_h/2";
+  for (const b of f.bhvs) {
+    if (f.preset === 2 && b.el.localName === "anim") {
+      const attr = b.el.getElementsByTagNameNS(P, "attrName")[0]?.textContent;
+      if (attr !== "ppt_x" && attr !== "ppt_y") continue;
+      const tavs = b.el.getElementsByTagNameNS(P, "tav");
+      const edge = f.cls === "exit" ? tavs[tavs.length - 1] : tavs[0];
+      const sv = edge && edge.getElementsByTagNameNS(P, "strVal")[0];
+      if (sv) sv.setAttribute("val", attr === "ppt_x" ? from.x : from.y);
+    }
+    if (f.preset === 22 && b.el.localName === "animEffect") {
+      const dir = { 1: "down", 4: "up", 8: "right", 2: "left" }[s];
+      b.el.setAttribute("filter", `wipe(${dir})`);
     }
   }
-  model.zip.file(model.slidePath, new XMLSerializer().serializeToString(model.doc));
-  return model.zip.generateAsync({ type: "base64" });
 }
 
-// test 1: insert a changed copy after the slide, original untouched
-async function writeTest() {
+// ---------------------------------------------------------------- write back
+function maxId(doc) { let m = 0; for (const c of doc.getElementsByTagNameNS(P, "cTn")) m = Math.max(m, +c.getAttribute("id") || 0); return m; }
+function mk(doc, name, attrs = {}) { const e = doc.createElementNS(P, "p:" + name); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; }
+
+function serialize() {
+  const doc = model.doc, ms = model.mainSeq, lst = kid(ms, "childTnLst");
+  if (!doc.documentElement.hasAttribute("xmlns:p14"))
+    doc.documentElement.setAttributeNS("http://www.w3.org/2000/xmlns/", "xmlns:p14", P14);
+  let id = maxId(doc) + 1;
+  while (lst.firstChild) lst.removeChild(lst.firstChild);
+  let stepLst = null, gLst = null, grpEnd = 0, stepStart = 0;
+  const newStep = delay => {
+    const par = mk(doc, "par"), c = mk(doc, "cTn", { id: id++, fill: "hold" });
+    const st = mk(doc, "stCondLst"); st.appendChild(mk(doc, "cond", { delay: Math.round(delay * 1000) }));
+    stepLst = mk(doc, "childTnLst"); c.append(st, stepLst); par.appendChild(c); gLst.appendChild(par);
+  };
+  model.effects.forEach((f, i) => {
+    if (f.trig === "click" || i === 0) {
+      const par = mk(doc, "par"), c = mk(doc, "cTn", { id: id++, fill: "hold" }), st = mk(doc, "stCondLst");
+      st.appendChild(mk(doc, "cond", { delay: "indefinite" }));
+      if (f.trig !== "click") {
+        const cond = mk(doc, "cond", { evt: "onBegin", delay: "0" });
+        cond.appendChild(mk(doc, "tn", { val: ms.getAttribute("id") }));
+        st.appendChild(cond);
+      }
+      gLst = mk(doc, "childTnLst"); c.append(st, gLst); par.appendChild(c); lst.appendChild(par);
+      grpEnd = 0; stepStart = 0; newStep(0);
+    } else if (f.trig === "after") { stepStart = grpEnd; newStep(stepStart); }
+    stepLst.appendChild(f.node);
+    writeEffect(f);
+    grpEnd = Math.max(grpEnd, stepStart + f.delay + span(f));
+  });
+}
+function writeEffect(f) {
+  const c = f.cTn;
+  c.setAttribute("nodeType", { click: "clickEffect", with: "withEffect", after: "afterEffect" }[f.trig]);
+  setDelay(c, f.delay);
+  const setOr = (k, v) => v ? c.setAttribute(k, v) : c.removeAttribute(k);
+  setOr("accel", f.accel > 0 ? Math.round(f.accel * 100000) : null);
+  setOr("decel", f.decel > 0 ? Math.round(f.decel * 100000) : null);
+  setOr("autoRev", f.autoRev ? "1" : null);
+  setOr("repeatCount", f.rep > 1 ? Math.round(f.rep * 1000) : null);
+  c.setAttribute("fill", f.rewind ? "remove" : "hold");
+  if (f.bounce > 0) c.setAttributeNS(P14, "p14:presetBounceEnd", Math.round(f.bounce * 100000));
+  else c.removeAttributeNS(P14, "presetBounceEnd");
+  for (const b of f.bhvs) {
+    if (b.dur > 0.002) b.cTn.setAttribute("dur", Math.round(b.dur * f.scale * 1000));
+    if (b.delay > 0) setDelay(b.cTn, b.delay * f.scale);
+    if (BOUNCY.includes(b.el.localName)) {
+      if (f.bounce > 0) b.el.setAttributeNS(P14, "p14:bounceEnd", Math.round(f.bounce * 100000));
+      else b.el.removeAttributeNS(P14, "bounceEnd");
+    }
+  }
+}
+
+async function replaceSlide(oldId, b64) {
+  let freshId = null;
+  await PowerPoint.run(async ctx => {
+    const before = ctx.presentation.slides; before.load("items/id"); await ctx.sync();
+    const ids = new Set(before.items.map(s => s.id));
+    ctx.presentation.insertSlidesFromBase64(b64, { formatting: "UseDestinationTheme", targetSlideId: oldId });
+    await ctx.sync();
+    const after = ctx.presentation.slides; after.load("items/id"); await ctx.sync();
+    const fresh = after.items.find(s => !ids.has(s.id));
+    if (!fresh) throw new Error("没有插入新页");
+    ctx.presentation.slides.getItem(oldId).delete();
+    await ctx.sync();
+    ctx.presentation.setSelectedSlides([fresh.id]);
+    await ctx.sync();
+    freshId = fresh.id;
+  });
+  return freshId;
+}
+
+async function apply() {
+  if (!model || busy) return;
+  busy = true;
+  const n = model.effects.filter(f => f.dirty).length;
   try {
-    const b64 = await buildB64();
-    await PowerPoint.run(async ctx => {
-      ctx.presentation.insertSlidesFromBase64(b64, { formatting: "KeepSourceFormatting", targetSlideId: model.slideId });
-      await ctx.sync();
-    });
-    lastSlideId = null;
+    const before = model.b64;
+    serialize();
+    model.zip.file(model.path, new XMLSerializer().serializeToString(model.doc));
+    const b64 = await model.zip.generateAsync({ type: "base64" });
+    const freshId = await replaceSlide(model.slideId, b64);
+    undoStack.push({ slideId: freshId, b64: before });
+    if (undoStack.length > 20) undoStack.shift();
+    lastSlideId = null; busy = false;
     await readSlide(true);
-    status("已在本页后面插入一份改过的副本，请放映对比。原页没有改动。");
-  } catch (e) { status("写回失败：" + (e.message || e)); diag("write error: " + (e.stack || e)); }
+    toast(`已应用 ${n} 处修改`);
+  } catch (e) {
+    busy = false;
+    toast("应用失败：" + (e.message || e), 4000); diag("apply: " + (e.stack || e));
+    await readSlide(true);
+  }
 }
 
-// test 2: insert the changed copy, delete the original, select the new one
-async function replaceTest() {
+async function undo() {
+  const last = undoStack[undoStack.length - 1];
+  if (!last || busy) return;
+  if (!model || model.slideId !== last.slideId) { toast("请先回到上次修改的那一页"); return; }
+  busy = true;
   try {
-    const b64 = await buildB64();
-    const oldId = model.slideId;
-    await PowerPoint.run(async ctx => {
-      const before = ctx.presentation.slides; before.load("items/id"); await ctx.sync();
-      const ids = new Set(before.items.map(s => s.id));
-      ctx.presentation.insertSlidesFromBase64(b64, { formatting: "KeepSourceFormatting", targetSlideId: oldId });
-      await ctx.sync();
-      const after = ctx.presentation.slides; after.load("items/id"); await ctx.sync();
-      const fresh = after.items.find(s => !ids.has(s.id));
-      ctx.presentation.slides.getItem(oldId).delete();
-      await ctx.sync();
-      if (fresh) { ctx.presentation.setSelectedSlides([fresh.id]); await ctx.sync(); }
-      diag("replaced " + oldId + " -> " + (fresh ? fresh.id : "?"));
-    });
-    lastSlideId = null;
+    await replaceSlide(last.slideId, last.b64);
+    undoStack.pop();
+    lastSlideId = null; busy = false;
     await readSlide(true);
-    status("已替换原页。请检查：放映效果、备注、切换效果，以及 Cmd+Z 能否撤销。");
-  } catch (e) { status("替换失败：" + (e.message || e)); diag("replace error: " + (e.stack || e)); }
+    toast("已恢复到上次应用之前");
+  } catch (e) { busy = false; toast("撤销失败：" + (e.message || e), 4000); diag("undo: " + (e.stack || e)); }
 }
 
-function inspect(f) {
-  const node = f.par._alt || f.par;
-  let xml = new XMLSerializer().serializeToString(node);
-  xml = xml.replace(/ xmlns(:\w+)?="[^"]*"/g, "");
-  $("inspTitle").textContent = `${f.n}. ${f.name}`;
-  $("inspXml").value = xml.length > 6000 ? xml.slice(0, 6000) + "\n…" : xml;
-  $("insp").style.display = "block";
+function updateFooter() {
+  const n = model ? model.effects.filter(f => f.dirty).length : 0;
+  $("apply").disabled = !n;
+  $("apply").textContent = n ? `应用 ${n} 处修改` : "应用";
+  $("discard").disabled = !n;
+  $("undo").disabled = !(model && undoStack.length && undoStack[undoStack.length - 1].slideId === model.slideId);
 }
 
-function setDelay(cTn, sec) {
-  let st = kid(cTn, "stCondLst");
-  if (!st) { st = cTn.ownerDocument.createElementNS(P, "p:stCondLst"); cTn.insertBefore(st, cTn.firstChild); }
-  let c = kid(st, "cond");
-  if (!c) { c = cTn.ownerDocument.createElementNS(P, "p:cond"); st.appendChild(c); }
-  c.setAttribute("delay", Math.round(sec * 1000));
-}
-
+// ---------------------------------------------------------------- start
 Office.onReady(info => {
-  const sets = [];
-  for (let v = 1; v <= 10; v++) if (Office.context.requirements.isSetSupported("PowerPointApi", "1." + v)) sets.push("1." + v);
-  diag("host: " + info.host + " / platform: " + info.platform);
-  diag("PowerPointApi supported: " + (sets.join(", ") || "none"));
-  status(sets.includes("1.8") ? "就绪。选中一页后点“读取当前页”。" : "这个版本缺少 PowerPointApi 1.8（导出幻灯片），读取可能失败。详见诊断信息。");
-  $("btnRead").onclick = () => readSlide(true);
-  $("btnWrite").onclick = writeTest;
-  $("btnReplace").onclick = replaceTest;
-  $("inspSel").onclick = () => { $("inspXml").focus(); $("inspXml").select(); };
-  $("btnReset").onclick = () => { model.effects.forEach(f => { f.start = f.orig.start; f.dur = f.orig.dur; }); render(); status("已撤销拖动"); };
+  diag("host " + info.host + " / " + info.platform);
+  $("refresh").onclick = () => readSlide(true);
+  $("apply").onclick = apply;
+  $("undo").onclick = undo;
+  $("discard").onclick = () => { lastSlideId = null; readSlide(true); };
+  $("zoomIn").onclick = () => { zoom = Math.min(8, zoom * 1.4); render(); };
+  $("zoomOut").onclick = () => { zoom = Math.max(0.3, zoom / 1.4); render(); };
+  $("title").ondblclick = () => { const d = $("diag"); d.style.display = d.style.display === "block" ? "none" : "block"; };
   window.addEventListener("resize", () => model && render());
-  try {
-    Office.context.document.addHandlerAsync(Office.EventType.DocumentSelectionChanged, () => {
-      if ($("auto").checked) setTimeout(() => readSlide(false), 300);
-    });
-  } catch (e) { diag("selection handler: " + e); }
+  document.addEventListener("keydown", e => {
+    if (e.target.tagName === "INPUT") return;
+    if (e.key === "Escape") { sel.clear(); render(); }
+  });
+  Office.context.document.addHandlerAsync(Office.EventType.DocumentSelectionChanged, () => setTimeout(() => readSlide(false), 250));
+  readSlide(true);
 });
 </script>
 </body>

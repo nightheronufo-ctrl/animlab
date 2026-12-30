@@ -20,7 +20,7 @@
     <Host Name="Presentation"/>
   </Hosts>
   <DefaultSettings>
-    <SourceLocation DefaultValue="https://nightheronufo-ctrl.github.io/animlab/taskpane.html?v=1"/>
+    <SourceLocation DefaultValue="https://nightheronufo-ctrl.github.io/animlab/taskpane.html?v=3"/>
   </DefaultSettings>
   <Permissions>ReadWriteDocument</Permissions>
 
@@ -66,7 +66,7 @@
         <bt:Image id="AL.Icon80" DefaultValue="https://nightheronufo-ctrl.github.io/animlab/assets/icon-80.png"/>
       </bt:Images>
       <bt:Urls>
-        <bt:Url id="AL.Url" DefaultValue="https://nightheronufo-ctrl.github.io/animlab/taskpane.html?v=1"/>
+        <bt:Url id="AL.Url" DefaultValue="https://nightheronufo-ctrl.github.io/animlab/taskpane.html?v=3"/>
       </bt:Urls>
       <bt:ShortStrings>
         <bt:String id="AL.GroupLabel" DefaultValue="AnimLab"/>
