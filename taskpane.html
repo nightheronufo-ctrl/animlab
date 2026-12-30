@@ -453,13 +453,14 @@ async function bridge(body) {
     tags.add("ANIMLAB_CMD", seq + "\n" + body);
     await ctx.sync();
     // nudge the selection so the VBA side wakes up
+    const slide = ctx.presentation.slides.getItem(model.slideId);
     const cur = ctx.presentation.getSelectedShapes(); cur.load("items/id");
-    const all = ctx.presentation.slides.getItem(model.slideId).shapes; all.load("items/id");
+    const all = slide.shapes; all.load("items/id");
     await ctx.sync();
     const prev = cur.items.map(x => x.id);
     if (all.items.length) {
-      ctx.presentation.setSelectedShapes([all.items[0].id]); await ctx.sync();
-      ctx.presentation.setSelectedShapes(prev); await ctx.sync();
+      slide.setSelectedShapes([all.items[0].id]); await ctx.sync();
+      slide.setSelectedShapes(prev); await ctx.sync();
     }
   });
   for (let k = 0; k < 40; k++) {
